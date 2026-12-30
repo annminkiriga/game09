@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <!-- スマホ対応（拡大禁止・ノッチ/セーフエリア対応） -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>端末スキャン・ジョーク</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100dvh; /* スマホのアドレスバー変動に対応 */
+      overflow: hidden;
+      background: #0a0a12;
+      color: #00ff88;
+      font-family: "Courier New", sans-serif;
+      touch-action: manipulation; /* ダブルタップ拡大防止 */
+      overscroll-behavior: none;  /* 引っ張り更新・バウンス防止 */
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    /* スマホ実機：画面いっぱい / PC：中央に375x667枠 */
+    .app-frame {
+      width: 100%;
+      height: 100dvh;
+      max-width: 480px;
+      background: #050508;
+      overflow: hidden;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+    }
+    @media (min-width: 500px) {
+      .app-frame {
+        width: 375px;
+        height: 667px;
+        border: 2px solid #2a2a3e;
+        border-radius: 12px;
+      }
+    }
+
+    /* 設定パネル */
+    .panel {
+      width: 100%;
+      height: 100%;
+      background: #141424;
+      padding: 20px 16px calc(20px + env(safe-area-inset-bottom));
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 12px;
+    }
+    .panel h3 {
+      margin: 0 0 6px;
+      text-align: center;
+      font-size: 18px;
+    }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 13px;
+    }
+    input[type="text"], select, input[type="file"] {
+      width: 100%;
+      font-size: 16px; /* iOSでフォーカス時に自動拡大されないサイズ */
+      padding: 8px;
+      border-radius: 6px;
+      border: 1px solid #00ff88;
+      background: #0a0a12;
+      color: #fff;
+    }
+    button {
+      width: 100%;
+      font-size: 16px;
+      font-weight: bold;
+      padding: 12px;
+      border: none;
+      border-radius: 6px;
+      background: #00ff88;
+      color: #000;
+      cursor: pointer;
+    }
+    button:hover { opacity: 0.85; }
+    .hidden { display: none !important; }
+
+    /* 演出用ステージ（上下2分割：上80%・下20%） */
+    #stage {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      background: #050508;
+    }
+
+    /* 上画面：画像・エフェクト・メッセージ用（80%） */
+    #imageArea {
+      position: relative;
+      width: 100%;
+      height: 80%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      overflow: hidden;
+      padding: calc(36px + env(safe-area-inset-top)) 16px 12px;
+    }
+
+    /* レトロゲーム風演出用Canvas */
+    #fxCanvas {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      display: none;
+      z-index: 5;
+      pointer-events: none;
+    }
+
+    /* 下画面：UI（ボタン）用（20%） */
+    #messageArea {
+      width: 100%;
+      height: 20%;
+      background: rgba(10, 0, 0, 0.9);
+      border-top: 2px solid #ff3333;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 10px 14px calc(16px + env(safe-area-inset-bottom));
+      text-align: center;
+    }
+
+    /* 画像サイズ */
+    #targetImg {
+      position: relative;
+      z-index: 2;
+      max-width: 85%;
+      max-height: 70%;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+      border-radius: 8px;
+      transition: transform 0.2s, filter 0.2s, opacity 0.3s;
+    }
+
+    /* 上画面のメッセージ */
+    #detectedText {
+      position: relative;
+      z-index: 10;
+      font-size: 18px;
+      font-weight: bold;
+      color: #ff4444;
+      text-shadow: 0 0 8px #ff0000, 0 2px 4px #000;
+      line-height: 1.4;
+      margin: 0;
+      text-align: center;
+      word-break: break-word;
+    }
+    #backBtn {
+      padding: 10px;
+      font-size: 14px;
+      margin: 0;
+    }
+
+    /* エフェクト用アニメーション */
+    .fx-pulse { animation: pulse 0.8s infinite alternate; }
+    @keyframes pulse {
+      from { transform: scale(0.94); filter: brightness(0.9); }
+      to   { transform: scale(1.06); filter: brightness(1.3); }
+    }
+
+    .fx-shake { animation: shake 0.12s infinite; }
+    @keyframes shake {
+      0%   { transform: translate(0, 0) rotate(0deg); }
+      25%  { transform: translate(-6px, 4px) rotate(-1deg); }
+      50%  { transform: translate(6px, -4px) rotate(1deg); }
+      75%  { transform: translate(-4px, -6px) rotate(-1deg); }
+      100% { transform: translate(4px, 6px) rotate(1deg); }
+    }
+
+    .fx-glitch { animation: glitch 0.25s infinite; }
+    @keyframes glitch {
+      0%   { filter: hue-rotate(0deg) contrast(1.2); transform: translate(0); }
+      33%  { filter: hue-rotate(90deg) contrast(2); transform: translate(-8px, 2px); }
+      66%  { filter: hue-rotate(-90deg) saturate(3); transform: translate(8px, -2px); }
+      100% { filter: hue-rotate(0deg) contrast(1.2); transform: translate(0); }
+    }
+
+    .fx-zoom { animation: zoomIn 0.9s ease-out forwards; }
+    @keyframes zoomIn {
+      0%   { transform: scale(0.1) rotate(-15deg); opacity: 0; }
+      70%  { transform: scale(1.12) rotate(3deg); opacity: 1; }
+      100% { transform: scale(1.0) rotate(0deg); opacity: 1; }
+    }
+
+    .fx-alert-bg { animation: alertBg 0.6s infinite alternate; }
+    @keyframes alertBg {
+      from { background: #1a0000; }
+      to   { background: #550000; }
+    }
+
+    .fx-spin { animation: spin 1.2s linear infinite; }
+    @keyframes spin {
+      from { transform: rotate(0deg) scale(0.95); }
+      to   { transform: rotate(360deg) scale(0.95); }
+    }
+
+    .fx-invert { animation: invertFlash 1.05s steps(2, end) infinite; }
+    @keyframes invertFlash {
+      0%   { filter: grayscale(1) invert(0) contrast(1.5); }
+      100% { filter: grayscale(1) invert(1) contrast(1.5); }
+    }
+
+    .fx-bounce { animation: bounce 0.6s ease-in-out infinite alternate; }
+    @keyframes bounce {
+      from { transform: translateY(18px) scaleY(0.9); }
+      to   { transform: translateY(-28px) scaleY(1.05); }
+    }
+
+    .fx-flicker { animation: flicker 0.9s infinite; }
+    @keyframes flicker {
+      0%   { opacity: 1; filter: contrast(1.5) brightness(1.1); }
+      20%  { opacity: 0.25; }
+      40%  { opacity: 0.9; }
+      60%  { opacity: 0.1; }
+      80%  { opacity: 1; filter: grayscale(0.8) contrast(2); }
+      100% { opacity: 0.85; }
+    }
+
+    .clone-img {
+      position: absolute;
+      border-radius: 6px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.7);
+      border: 1px solid #ff3333;
+      pointer-events: none;
+      z-index: 4;
+      animation: popIn 0.15s ease-out forwards;
+    }
+    @keyframes popIn {
+      from { transform: scale(0.3); opacity: 0; }
+      to   { transform: scale(1); opacity: 1; }
+    }
+
+    .fx-hearts { animation: gentleFloat 2.4s ease-in-out infinite alternate; }
+    @keyframes gentleFloat {
+      from { transform: translateY(6px) scale(0.97); }
+      to   { transform: translateY(-6px) scale(1.03); }
+    }
+    .fx-heart-bg { animation: heartBg 2s infinite alternate; }
+    @keyframes heartBg {
+      from { background: #260d18; }
+      to   { background: #4a1c30; }
+    }
+    .heart-particle {
+      position: absolute;
+      bottom: -20px;
+      font-size: 24px;
+      color: #ff66a3;
+      text-shadow: 0 0 8px rgba(255, 102, 163, 0.8);
+      pointer-events: none;
+      z-index: 6;
+      animation: floatUp linear forwards;
+    }
+    @keyframes floatUp {
+      0%   { transform: translateY(0) scale(0.6) rotate(-10deg); opacity: 0; }
+      15%  { opacity: 1; }
+      85%  { opacity: 0.9; }
+      100% { transform: translateY(-430px) scale(1.3) rotate(15deg); opacity: 0; }
+    }
+
+    .fx-shrinkZoom { animation: shrinkThenZoom 2.5s ease-in-out forwards; }
+    @keyframes shrinkThenZoom {
+      0%   { transform: scale(1); }
+      48%  { transform: scale(0.05); }
+      88%  { transform: scale(0.05); }
+      100% { transform: scale(1.2); }
+    }
+
+    #rpgOverlay {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      background: #000;
+      z-index: 8;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: calc(40px + env(safe-area-inset-top)) 14px 72px;
+      color: #fff;
+      font-family: "Courier New", "MS Gothic", monospace;
+    }
+    .rpg-win {
+      background: #000;
+      border: 3px solid #fff;
+      border-radius: 6px;
+      padding: 10px 12px;
+      box-shadow: inset 0 0 0 2px #000;
+    }
+    .rpg-status {
+      font-size: 13px;
+      display: flex;
+      justify-content: space-between;
+      line-height: 1.5;
+    }
+    .rpg-monster-box {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      padding: 8px 0;
+    }
+    #rpgEnemyImg {
+      max-width: 78%;
+      max-height: 180px;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+      transition: opacity 0.15s, transform 0.15s;
+    }
+    .rpg-hit {
+      animation: rpgHit 0.35s steps(3, end);
+    }
+    @keyframes rpgHit {
+      0%   { opacity: 0.1; transform: translateX(-8px); }
+      33%  { opacity: 1;   transform: translateX(8px); }
+      66%  { opacity: 0.2; transform: translateX(-4px); }
+      100% { opacity: 1;   transform: translateX(0); }
+    }
+    .rpg-bottom {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .rpg-commands {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px 10px;
+      font-size: 14px;
+    }
+    .rpg-cmd {
+      padding-left: 16px;
+      position: relative;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .rpg-cmd.active::before {
+      content: "▶";
+      position: absolute;
+      left: 0;
+      color: #fff;
+    }
+    .rpg-msg {
+      min-height: 48px;
+      font-size: 14px;
+      line-height: 1.5;
+      white-space: pre-line;
+    }
+
+    .fx-scrollX {
+      animation: scrollXLoop 2.2s linear infinite;
+    }
+    @keyframes scrollXLoop {
+      0%   { transform: translateX(-380px); }
+      100% { transform: translateX(380px); }
+    }
+
+    .pop-particle {
+      position: absolute;
+      pointer-events: none;
+      z-index: 6;
+      user-select: none;
+      animation: popAppear 0.35s ease-out forwards;
+    }
+    @keyframes popAppear {
+      0%   { transform: scale(0) rotate(-20deg); opacity: 0; }
+      70%  { transform: scale(1.25) rotate(8deg); opacity: 1; }
+      100% { transform: scale(1) rotate(0deg); opacity: 1; }
+    }
+
+    .snow-particle {
+      position: absolute;
+      top: -40px;
+      pointer-events: none;
+      z-index: 6;
+      color: #e8f6ff;
+      text-shadow: 0 0 8px #80d8ff;
+      animation: snowFall linear forwards;
+    }
+    @keyframes snowFall {
+      0%   { transform: translateY(0) translateX(0) rotate(0deg); opacity: 0; }
+      15%  { opacity: 1; }
+      85%  { opacity: 0.9; }
+      100% { transform: translateY(580px) translateX(30px) rotate(360deg); opacity: 0; }
+    }
+
+    .fx-fire-bg { animation: fireBg 0.5s infinite alternate; }
+    @keyframes fireBg {
+      from { background: #2b0800; }
+      to   { background: #5a1800; }
+    }
+    .fx-snow-bg { background: linear-gradient(180deg, #0b1b2b 0%, #1a334d 100%); }
+
+    #scanline {
+      position: absolute;
+      top: 0; left: 0; width: 100%; height: 6px;
+      background: rgba(0, 255, 136, 0.7);
+      box-shadow: 0 0 12px #00ff88;
+      display: none;
+      z-index: 6;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-frame">
+    <!-- 設定パネル -->
+    <div class="panel" id="setupPanel">
+      <h3>〇〇に感染しています。</h3>
+      <div class="field">
+        <label>画像を選択:</label>
+        <input type="file" id="imgInput" accept="image/*">
+      </div>
+      <div class="field">
+        <label>検出する言葉:</label>
+        <input type="text" id="wordInput" value="猫の写真" placeholder="例：謎のプログラム">
+      </div>
+      <div class="field">
+        <label>エフェクト:</label>
+        <select id="effectSelect">
+          <option value="random">ランダム（おまかせ）</option>
+          <option value="randomLoop">ランダム（連続再生）</option>
+          <option value="pulse">鼓動・点滅（脈打つ）</option>
+          <option value="shake">激しく振動（警告風）</option>
+          <option value="glitch">グリッチ（色ズレ・ノイズ）</option>
+          <option value="zoom">急接近ズーム（ドッキリ）</option>
+          <option value="spin">高速回転（グルグル）</option>
+          <option value="invert">ホラー反転（白黒ネガポジ）</option>
+          <option value="bounce">バウンド（跳ねる）</option>
+          <option value="flicker">ノイズ点滅（放送事故風）</option>
+          <option value="multiply">ブラクラ風増殖（あちこちに発生）</option>
+          <option value="hearts">ほんわかハート（癒やし系）</option>
+          <option value="shrinkZoom">縮小停止→急拡大（1/20→1.2倍）</option>
+          <option value="shooter">横スクロールSTG（敵を撃破）</option>
+          <option value="invader">インベーダー風（全部その画像）</option>
+          <option value="arkanoid">ブロック崩し風</option>
+          <option value="reversi">リバーシ風（黒・白画像）</option>
+          <option value="rpg">ＲＰＧ戦闘風（コマンド自動演出）</option>
+          <option value="action">横スクロールアクション風</option>
+          <option value="fire">炎のように燃え上がる</option>
+          <option value="virus">イガイガのウイルス大量発生</option>
+          <option value="skull">ドクロマーク大量発生</option>
+          <option value="warningText">warning！！が大量発生</option>
+          <option value="exclaim">！マークが大量発生</option>
+          <option value="scrollX">画像が横スクロール（ループ）</option>
+          <option value="snow">雪の結晶（大小ランダム）</option>
+          <option value="fireworks">花火エフェクト</option>
+          <option value="ff1">ＲＰＧ戦闘風 横向き戦闘画面</option>
+          <option value="race3d">ファミコン疑似3Dレース風</option>
+          <option value="zelda1">見下ろし型アクションＲＰＧ風</option>
+          <option value="adv">ファミコンADV風（コマンド選択）</option>
+          <option value="loderunner">段差ハシゴ型風（はしご＆金塊）</option>
+          <option value="puzzle">落ち物パズル風（自動落下＆消去）</option>
+          <option value="wizardry">ファミコン疑似3Dシューティング風</option>
+          <option value="duckhunt">ハンティング風（照準ロックオン）</option>
+          <option value="shogi">ファミコン将棋風（盤面対局）</option>
+          <option value="poker">Flash風 ポーカーゲーム画面</option>
+          <option value="penguin">Flash風 吹っ飛ばし画面</option>
+          <option value="pong">Flash風 シンプルテニス画面</option>
+          <option value="maze">Flash風 迷路ゲーム画面</option>
+          <option value="amida">アミダクジ風（あたり抽選）</option>
+          <option value="gomoku">五目並べ風（盤面対局）</option>
+          <option value="billiard">ビリヤード風（球衝突＆反射）</option>
+          <option value="pinball">ピンボール風（バンパー弾き）</option>
+          <option value="catapult">投石タワー破壊風（物理演算）</option>
+          <option value="manhole">ゲームウォッチ風 落下防止</option>
+          <option value="vermin">ゲームウォッチ風 もぐら叩き</option>
+          <option value="helmet">ゲームウォッチ風 落ちてくる障害物除け</option>
+          <option value="slot">昔のスロットマシン風</option>
+          <option value="ballroll">１０円ゲーム風</option>
+          <option value="bowling">ボウリング風（ストライク！）</option>
+          <option value="ufo">UFOキャッチャー風</option>
+          <option value="rubik">ルービックキューブ風</option>
+          <option value="tictactoe">〇×ゲーム風（自動対局）</option>
+        </select>
+      </div>
+      <button id="runBtn">スキャン開始</button>
+    </div>
+
+    <!-- 演出ステージ -->
+    <div id="stage" class="hidden">
+      <div id="imageArea">
+        <canvas id="fxCanvas"></canvas>
+        <div id="rpgOverlay" class="hidden">
+          <div class="rpg-win rpg-status">
+            <span>ゆうしゃ Lv.12</span>
+            <span>HP 98 / MP 34</span>
+          </div>
+          <div class="rpg-monster-box">
+            <img id="rpgEnemyImg" src="" alt="敵">
+          </div>
+          <div class="rpg-bottom">
+            <div class="rpg-win rpg-commands" id="rpgCommands"></div>
+            <div class="rpg-win rpg-msg" id="rpgMsg"></div>
+          </div>
+        </div>
+        <img id="targetImg" src="" alt="検出画像">
+        <p id="detectedText">スキャン中...</p>
+        <div id="scanline"></div>
+      </div>
+      <div id="messageArea">
+        <button id="backBtn" class="hidden">設定に戻る</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/effect.js"></script>
+  <script src="js/effecta.js"></script>
+  <script src="js/effectb.js"></script>
+  <script src="js/effectc.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>
